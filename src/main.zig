@@ -14,6 +14,52 @@ const FileLines = struct {
     }
 };
 
+const GameState = struct {
+    word: []const u8,
+    wordMask: []u8,
+    mistakes: u3,
+    guessedLetters: std.AutoHashMap(u8, void),
+
+    fn deinit(self: *GameState, allocator: std.mem.Allocator) void {
+        self.guessedLetters.deinit();
+        allocator.free(self.wordMask);
+    }
+
+    pub fn format(self: *const GameState, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("word={s} mistakes={} mask={s} guessedLetters=[ ", .{ self.word, self.mistakes, self.wordMask });
+        var it = self.guessedLetters.keyIterator();
+        while (it.next()) |letter| {
+            try writer.print("{c} ", .{letter.*});
+        }
+        try writer.print("]", .{});
+    }
+};
+
+const AsciiArtLine = enum([]const u8) {
+    beam = "  +---+\n",
+    rope = "  |   |\n",
+    head = "  0   |\n",
+    body = "  |   |\n",
+    bodyLeft = " /|   |\n",
+    bodyFull = " /|\\  |\n",
+    legsLeft = " /    |\n",
+    legsFull = " / \\  |\n",
+    post = "      |\n",
+    base = "=========\n",
+};
+
+const HangmanStage = enum([]const u8) {
+    const line = AsciiArtLine;
+
+    zero = line.beam ++ line.rope ++ (line.post ** 4) ++ line.base,
+    one = line.beam ++ line.rope ++ line.head ++ (line.post ** 3) ++ line.base,
+    two = line.beam ++ line.rope ++ line.head ++ line.body ++ (line.post ** 2) ++ line.base,
+    three = line.beam ++ line.rope ++ line.head ++ line.bodyLeft ++ (line.post ** 2) ++ line.base,
+    four = line.beam ++ line.rope ++ line.head ++ line.bodyFull ++ (line.post ** 2) ++ line.base,
+    five = line.beam ++ line.rope ++ line.head ++ line.bodyFull ++ line.legsLeft ++ line.post ++ line.base,
+    six = line.beam ++ line.rope ++ line.head ++ line.bodyFull ++ line.legsFull ++ line.post ++ line.base,
+};
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
 
@@ -30,7 +76,20 @@ pub fn main(init: std.process.Init) !void {
 
     const randomIdx = getRandomIndex(random, fileLines.lines);
 
-    std.debug.print("{}", .{randomIdx});
+    const word = fileLines.lines[randomIdx];
+    const wordMask = try allocator.alloc(u8, word.len);
+    @memset(wordMask, '*');
+
+    var gameState = GameState{
+        .word = word,
+        .guessedLetters = std.AutoHashMap(u8, void).init(allocator),
+        .mistakes = 0,
+        .wordMask = wordMask,
+    };
+
+    defer gameState.deinit(allocator);
+
+    std.debug.print("{f}\n", .{gameState});
 }
 
 fn getRandomIndex(r: std.Random, slice: anytype) usize {
