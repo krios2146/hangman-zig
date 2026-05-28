@@ -2,6 +2,17 @@ const std = @import("std");
 
 const fileLimit = 1024 * 1024;
 const randomSeed = 1488;
+const wordsFilePath = "words.txt";
+
+const FileLines = struct {
+    buffer: []const u8,
+    lines: [][]const u8,
+
+    fn deinit(self: FileLines, allocator: std.mem.Allocator) void {
+        allocator.free(self.buffer);
+        allocator.free(self.lines);
+    }
+};
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -14,13 +25,29 @@ pub fn main(init: std.process.Init) !void {
 
     const allocator = da.allocator();
 
-    const wordsBuffer = try std.Io.Dir.cwd().readFileAlloc(io, "words.txt", allocator, std.Io.Limit.limited(fileLimit));
-    defer allocator.free(wordsBuffer);
+    const fileLines = try readLinesFromFile(io, allocator, wordsFilePath);
+    defer fileLines.deinit(allocator);
 
-    var iterator = std.mem.splitScalar(u8, wordsBuffer, '\n');
+    const randomIdx = getRandomIndex(random, fileLines.lines);
+
+    std.debug.print("{}", .{randomIdx});
+}
+
+fn getRandomIndex(r: std.Random, slice: anytype) usize {
+    return r.uintLessThan(usize, slice.len);
+}
+
+fn readLinesFromFile(io: std.Io, allocator: std.mem.Allocator, filePath: []const u8) !FileLines {
+    const buffer = try std.Io.Dir.cwd().readFileAlloc(
+        io,
+        filePath,
+        allocator,
+        std.Io.Limit.limited(fileLimit),
+    );
+
+    var iterator = std.mem.splitScalar(u8, buffer, '\n');
 
     var words = std.ArrayList([]const u8).empty;
-    defer words.deinit(allocator);
 
     while (iterator.next()) |word| {
         if (word.len == 0) {
@@ -29,11 +56,5 @@ pub fn main(init: std.process.Init) !void {
         try words.append(allocator, word);
     }
 
-    const randomIdx = getRandomIndex(random, words.items);
-
-    std.debug.print("{}", .{randomIdx});
-}
-
-fn getRandomIndex(r: std.Random, slice: anytype) usize {
-    return r.uintLessThan(usize, slice.len);
+    return FileLines{ .lines = try words.toOwnedSlice(allocator), .buffer = buffer };
 }
